@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>GIS 建築物維護與巡檢通報系統</title>
+  <!-- 引入 Leaflet 地圖套件，提供視覺化 GPS 定位確認 -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --primary: #1e3a8a;      /* 工程深藍 */
+      --accent: #ea580c;       /* 警示工安橘 */
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #1e293b;
+      --border: #cbd5e1;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    body { margin: 0; padding: 0; background-color: var(--bg); color: var(--text); }
+    header {
+      background: var(--primary); color: white; padding: 16px;
+      text-align: center; position: sticky; top: 0; z-index: 1000;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    }
+    header h1 { margin: 0; font-size: 1.2rem; letter-spacing: 0.5px; }
+    header p { margin: 4px 0 0; font-size: 0.8rem; opacity: 0.85; }
+    
+    .container { max-width: 600px; margin: 16px auto; padding: 0 12px 40px; }
+    .card {
+      background: var(--card); border-radius: 12px; padding: 18px;
+      margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+      border-top: 4px solid var(--primary);
+    }
+    .card.gps-card { border-top-color: #0284c7; }
+    .card.media-card { border-top-color: var(--accent); }
+
+    h2 { font-size: 1rem; margin: 0 0 12px; color: var(--primary); display: flex; align-items: center; gap: 6px; }
+    label { display: block; font-size: 0.9rem; font-weight: 600; margin: 12px 0 6px; color: #334155; }
+    input[type="text"], select, textarea {
+      width: 100%; padding: 11px; border: 1px solid var(--border);
+      border-radius: 8px; font-size: 1rem; background: #fff;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(30,58,138,0.15); }
+    
+    /* GPS 區塊樣式 */
+    .gps-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .gps-box { background: #f8fafc; padding: 8px 10px; border-radius: 6px; border: 1px solid #e2e8f0; font-size: 0.85rem; }
+    .gps-box span { display: block; font-weight: bold; color: #0284c7; font-size: 0.95rem; margin-top: 2px; }
+    #map { height: 160px; width: 100%; border-radius: 8px; margin-top: 8px; border: 1px solid var(--border); z-index: 1; }
+    .btn-gps {
+      width: 100%; padding: 10px; background: #e0f2fe; color: #0369a1;
+      border: 1px solid #bae6fd; border-radius: 8px; font-weight: 600; cursor: pointer;
+    }
+
+    /* 相機與預覽區塊 */
+    .camera-btn {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      width: 100%; padding: 14px; background: #fff7ed; color: var(--accent);
+      border: 2px dashed var(--accent); border-radius: 10px; font-weight: bold;
+      font-size: 1rem; cursor: pointer; text-align: center;
+    }
+    #photoInput { display: none; }
+    #previewContainer { margin-top: 12px; display: none; text-align: center; }
+    #photoPreview { max-width: 100%; max-height: 280px; border-radius: 8px; border: 1px solid var(--border); }
+    .photo-info { font-size: 0.8rem; color: #64748b; margin-top: 4px; }
+
+    /* 送出按鈕 */
+    .btn-submit {
+      width: 100%; padding: 15px; background: var(--primary); color: white;
+      border: none; border-radius: 10px; font-size: 1.1rem; font-weight: bold;
+      cursor: pointer; box-shadow: 0 4px 10px rgba(30,58,138,0.25);
+    }
+    .btn-submit:disabled { background: #94a3b8; cursor: not-allowed; }
+    
+    /* 狀態提示視窗 */
+    #statusBanner {
+      display: none; padding: 14px; border-radius: 8px; margin-bottom: 16px;
+      font-weight: 600; text-align: center;
+    }
+    .status-loading { background: #fef3c7; color: #92400e; }
+    .status-success { background: #dcfce7; color: #166534; }
+    .status-error { background: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🏗️ GIS 建築物維護巡檢通報系統</h1>
+  <p>土木結構安全 ‧ 機電管線 ‧ 物業設施即時回報</p>
+</header>
+
+<div class="container">
+  <div id="statusBanner"></div>
+
+  <form id="inspectionForm">
+    <!-- 1. GIS 空間定位卡片 -->
+    <div class="card gps-card">
+      <h2>📍 1. GIS 空間座標定位</h2>
+      <div class="gps-grid">
+        <div class="gps-box">緯度 (Latitude)<span id="latDisplay">定位中...</span></div>
+        <div class="gps-box">經度 (Longitude)<span id="lngDisplay">定位中...</span></div>
+      </div>
+      <button type="button" class="btn-gps" onclick="getLocation()">🔄 重新抓取目前 GPS 座標</button>
+      <div id="map"></div>
+      <input type="hidden" id="latitude" name="latitude">
+      <input type="hidden" id="longitude" name="longitude">
+    </div>
+
+    <!-- 2. 建築物與缺失分類（實務連動下拉選單） -->
+    <div class="card">
+      <h2>🏢 2. 建築部位與缺失項目</h2>
+      
+      <label for="building">巡檢建築物 / 案場名稱 *</label>
+      <select id="building" required>
+        <option value="">-- 請選擇案場 --</option>
+        <option value="A棟_企業總部大樓">A棟 - 企業總部大樓</option>
+        <option value="B棟_研發科技中心">B棟 - 研發科技中心</option>
+        <option value="C區_地下停車場(B1-B3)">C區 - 地下停車場 (B1-B3)</option>
+        <option value="D區_公共景觀與外圍擋土牆">D區 - 公共景觀與外圍擋土牆</option>
+      </select>
+
+      <label for="locationDetail">精確樓層 / 柱位 / 房號 *</label>
+      <input type="text" id="locationDetail" placeholder="例：3F 東側走廊、B2 柱位 C4 旁" required>
+
+      <label for="defectCategory">維護專業類別（大類） *</label>
+      <select id="defectCategory" onchange="updateDefectItems()" required>
+        <option value="">-- 請選擇專業類別 --</option>
+        <option value="土木結構與外牆">土木結構與建築外牆</option>
+        <option value="給排水與防水滲漏">給排水與防水滲漏</option>
+        <option value="機電空調與消防系統">機電、空調與消防系統</option>
+        <option value="公共空間與地坪鋪面">公共空間與地坪鋪面</option>
+      </select>
+
+      <label for="defectItem">具體損壞現象（細項） *</label>
+      <select id="defectItem" required>
+        <option value="">-- 請先選擇上方專業類別 --</option>
+      </select>
+
+      <label for="urgency">風險與緊急程度 *</label>
+      <select id="urgency" required>
+        <option value="一般例行維護（排程修繕）">🟢 一般例行維護（排程修繕）</option>
+        <option value="中度異常（48小時內派工）">🟡 中度異常（48小時內派工）</option>
+        <option value="緊急危險（立即拉封鎖線/搶修）">🔴 緊急危險（立即拉封鎖線/搶修）</option>
+      </select>
+
+      <label for="description">現況補充說明（裂縫寬度、漏水頻率等）</label>
+      <textarea id="description" rows="3" placeholder="例：RC 樑底出現約 0.3mm 斜向裂縫，伴隨輕微白華現象..."></textarea>
+    </div>
+
+    <!-- 3. 多媒體拍照與前端壓縮預覽 -->
+    <div class="card media-card">
+      <h2>📷 3. 現場影像採證</h2>
+      <!-- capture="environment" 強制優先呼叫手機後置主鏡頭 -->
+      <label for="photoInput" class="camera-btn">
+        📸 點擊開啟相機拍照 / 選擇相簿照片
+      </label>
+      <input type="file" id="photoInput" accept="image/*" capture="environment" onchange="handleImageUpload(event)">
+      
+      <div id="previewContainer">
+        <img id="photoPreview" alt="現場缺失預覽圖">
+        <div class="photo-info" id="photoInfo"></div>
+      </div>
+    </div>
+
+    <button type="submit" class="btn-submit" id="submitBtn">🚀 送出通報並寫入雲端資料庫</button>
+  </form>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // ⚠️ 【必填】請將下方網址替換為你部署 Google Apps Script 後取得的 Web App URL
+  const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxjiHgxbd0ZWKZ0lMAmbh818XR08LpL-Hdg0FzdVEAKuzjeKdfsEtVc_HE8aJVQ3EqW/exec";
+
+  // 建築物維護實務二級連動資料庫
+  const defectDatabase = {
+    "土木結構與外牆": [
+      "RC 梁柱 / 樓板裂縫",
+      "混凝土剝落 / 鋼筋外露鏽蝕",
+      "建築外牆磁磚膨拱 / 脫落風險",
+      "玻璃帷幕膠條老化 / 破損",
+      "伸縮縫填縫材失效 / 錯位",
+      "女兒牆 / 欄杆鬆動變形"
+    ],
+    "給排水與防水滲漏": [
+      "地下室連續壁 / 複壁滲漏水",
+      "屋頂防水層老化積水滲漏",
+      "給水管線接頭漏水 / 閥件鏽蝕",
+      "汙排水管堵塞 / 異味逸散",
+      "天花板水漬 / 壁癌白華現象"
+    ],
+    "機電空調與消防系統": [
+      "消防灑水頭 / 警報器異常",
+      "緊急照明燈 / 避難方向指示燈故障",
+      "配電盤異音 / 過熱異常",
+      "冰水主機 / 空調箱漏水或震動過大",
+      "電梯門機異常 / 水平度偏差"
+    ],
+    "公共空間與地坪鋪面": [
+      "車道 EPOXY 環氧樹脂起泡剝離",
+      "人行道地磚破損 / 高低差絆倒風險",
+      "防火門閉門器損壞 / 無法密合",
+      "排水溝蓋板變形 / 遺失"
+    ]
+  };
+
+  // 更新細項下拉選單
+  function updateDefectItems() {
+    const category = document.getElementById("defectCategory").value;
+    const itemSelect = document.getElementById("defectItem");
+    itemSelect.innerHTML = '<option value="">-- 請選擇具體損壞現象 --</option>';
+    
+    if (category && defectDatabase[category]) {
+      defectDatabase[category].forEach(item => {
+        const option = document.createElement("option");
+        option.value = item;
+        option.textContent = item;
+        itemSelect.appendChild(option);
+      });
+    }
+  }
+
+  // 初始化 Leaflet 地圖與 GPS 定位
+  let map, marker;
+  function initMap(lat = 25.0330, lng = 121.5654) {
+    map = L.map('map').setView([lat, lng], 16);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+    marker = L.marker([lat, lng]).addTo(map);
+  }
+
+  function getLocation() {
+    const latDisp = document.getElementById("latDisplay");
+    const lngDisp = document.getElementById("lngDisplay");
+    latDisp.textContent = "衛星定位中...";
+    lngDisp.textContent = "衛星定位中...";
+
+    if (!navigator.geolocation) {
+      latDisp.textContent = "不支援定位";
+      lngDisp.textContent = "不支援定位";
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = position.coords.latitude.toFixed(6);
+        const lng = position.coords.longitude.toFixed(6);
+        const acc = Math.round(position.coords.accuracy);
+
+        latDisp.textContent = `${lat} (±${acc}m)`;
+        lngDisp.textContent = `${lng}`;
+        document.getElementById("latitude").value = lat;
+        document.getElementById("longitude").value = lng;
+
+        if (map && marker) {
+          map.setView([lat, lng], 17);
+          marker.setLatLng([lat, lng]);
+        }
+      },
+      (error) => {
+        latDisp.textContent = "定位失敗";
+        lngDisp.textContent = "請開啟手機 GPS 權限";
+        document.getElementById("latitude").value = "未取得";
+        document.getElementById("longitude").value = "未取得";
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  }
+
+  // 頁面載入時啟動地圖與定位
+  window.onload = () => {
+    initMap();
+    getLocation();
+  };
+
+  // 前端圖片壓縮與 Base64 預覽（防止手機高畫素照片導致上傳逾時）
+  let compressedBase64Image = "";
+  function handleImageUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const img = new Image();
+      img.onload = function() {
+        const canvas = document.createElement("canvas");
+        const MAX_WIDTH = 1024; // 限制最大寬度為 1024px，兼顧工程細節辨識與傳輸速度
+        let width = img.width;
+        let height = img.height;
+
+        if (width > MAX_WIDTH) {
+          height = Math.round((height * MAX_WIDTH) / width);
+          width = MAX_WIDTH;
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+
+        // 壓縮為 JPEG 品質 0.75
+        compressedBase64Image = canvas.toDataURL("image/jpeg", 0.75);
+
+        // 顯示前端預覽畫面
+        document.getElementById("photoPreview").src = compressedBase64Image;
+        document.getElementById("previewContainer").style.display = "block";
+        const sizeKB = Math.round((compressedBase64Image.length * 3) / 4 / 1024);
+        document.getElementById("photoInfo").textContent = `已最佳化壓縮 (${width}x${height} px, 約 ${sizeKB} KB)`;
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // 表單送出處理
+  document.getElementById("inspectionForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+
+    if (GAS_WEB_APP_URL.includes("請在此貼上")) {
+      alert("請先在 index.html 中設定您的 Google Apps Script 網頁應用程式網址！");
+      return;
+    }
+
+    const submitBtn = document.getElementById("submitBtn");
+    const statusBanner = document.getElementById("statusBanner");
+    
+    submitBtn.disabled = true;
+    submitBtn.textContent = "⏳ 資料與照片上傳中，請稍候...";
+    statusBanner.className = "status-loading";
+    statusBanner.style.display = "block";
+    statusBanner.textContent = "正在寫入 Google 試算表與雲端硬碟...";
+
+    const payload = {
+      building: document.getElementById("building").value,
+      locationDetail: document.getElementById("locationDetail").value,
+      defectCategory: document.getElementById("defectCategory").value,
+      defectItem: document.getElementById("defectItem").value,
+      urgency: document.getElementById("urgency").value,
+      description: document.getElementById("description").value,
+      latitude: document.getElementById("latitude").value || "未取得",
+      longitude: document.getElementById("longitude").value || "未取得",
+      imageBase64: compressedBase64Image
+    };
+
+    try {
+      // 使用 text/plain 避開瀏覽器 CORS 預檢請求 (OPTIONS) 問題
+      const response = await fetch(GAS_WEB_APP_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+
+      const result = await response.json();
+      if (result.status === "success") {
+        statusBanner.className = "status-success";
+        statusBanner.innerHTML = `✅ 通報成功！資料已同步至雲端資料庫。`;
+        document.getElementById("inspectionForm").reset();
+        document.getElementById("previewContainer").style.display = "none";
+        compressedBase64Image = "";
+        getLocation(); // 重新定位準備下一筆
+      } else {
+        throw new Error(result.message);
+      }
+    } catch (err) {
+      statusBanner.className = "status-error";
+      statusBanner.textContent = "❌ 傳送失敗：" + err.message;
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "🚀 送出通報並寫入雲端資料庫";
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  });
+</script>
+</body>
+</html>
