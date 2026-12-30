@@ -93,19 +93,24 @@
   <div id="statusBanner"></div>
 
   <form id="inspectionForm">
-    <!-- 1. GIS 空間定位卡片 -->
-    <div class="card gps-card">
-      <h2>📍 1. GIS 空間座標定位</h2>
-      <div class="gps-grid">
-        <div class="gps-box">緯度 (Latitude)<span id="latDisplay">定位中...</span></div>
-        <div class="gps-box">經度 (Longitude)<span id="lngDisplay">定位中...</span></div>
-      </div>
-      <button type="button" class="btn-gps" onclick="getLocation()">🔄 重新抓取目前 GPS 座標</button>
-      <div id="map"></div>
-      <input type="hidden" id="latitude" name="latitude">
-      <input type="hidden" id="longitude" name="longitude">
+   <!-- 1. GIS 空間定位卡片 -->
+<div class="card gps-card">
+  <h2>📍 1. GIS 空間座標定位</h2>
+  <div class="gps-grid">
+    <div class="gps-box">
+      <label for="latitude">緯度 (Latitude)</label>
+      <input type="number" id="latitude" name="latitude" step="any" placeholder="定位中或手動輸入，例：22.627278">
+      <span id="latDisplay" style="display:none;">定位中...</span>
     </div>
-
+    <div class="gps-box">
+      <label for="longitude">經度 (Longitude)</label>
+      <input type="number" id="longitude" name="longitude" step="any" placeholder="定位中或手動輸入，例：120.301435">
+      <span id="lngDisplay" style="display:none;">定位中...</span>
+    </div>
+  </div>
+  <button type="button" class="btn-gps" onclick="getLocation()">🔄 重新抓取目前 GPS 座標</button>
+  <div id="map"></div>
+</div>
     <!-- 2. 建築物與缺失分類（實務連動下拉選單） -->
     <div class="card">
       <h2>🏢 2. 建築部位與缺失項目</h2>
